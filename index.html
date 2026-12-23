@@ -1068,6 +1068,7 @@ function homeView(){
  const done=tasks.filter(t=>today[t.k]).length;
  $('main').innerHTML=`<div class="sec">
   <div class="hello"><span class="muted">${esc(new Date().toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long'}))}</span><b>${greeting()} يا ${esc(name)}</b></div>
+  ${justSetup&&!isStandalone()?`<div class="note i"><b>رُبط الموقع بملفك في Google.</b> الآن اضغط زر المشاركة في Safari، ثم «إضافة إلى الشاشة الرئيسية»، ثم «إضافة».</div>`:justSetup?`<div class="note i"><b>رُبط الموقع بملفك في Google.</b></div>`:''}
   ${!ST.cfg.url?`<button class="task" type="button" data-go="set" style="background:var(--goldsoft)"><span class="ic" style="background:var(--surface);color:var(--gold)">${IC.gear}</span><span class="tx"><b>اربط الموقع بملفك في Google</b><span>حتى تُحفظ كلماتك ومحاضراتك في Google Sheets</span></span></button>`:''}
   ${n?`<button class="hero" type="button" data-go="lec" style="text-align:start;border:0;min-height:auto"><span class="k">${n.now?'المحاضرة الآن':'المحاضرة القادمة'}</span><b>${n.now?'اضغط لتبدأ التسجيل والتلخيص':esc(n.label)}</b><span class="k">الأحد والأربعاء، من التاسعة حتى الثانية عشرة ظهرًا</span></button>`:''}
   <div class="stats"><div class="stat"><b>${engWords().length}</b><span>كلمة</span></div><div class="stat"><b>${due}</b><span>للمراجعة اليوم</span></div><div class="stat"><b>${streak()}</b><span>${streak()===1?'يوم متتالٍ':'أيام متتالية'}</span></div></div>
@@ -1197,6 +1198,7 @@ function settingsSheet(){
  </div>
  <div class="card stack"><h3 style="margin:0">ملفك في Google (السيرفر)</h3>
   <div class="muted">${c.url?'الموقع مربوط بملفك، وكل كلمة تُحفظ هناك.':'لم يُربط بعد. ستصلك مني رابطة إعداد تملأ هذا تلقائيًا.'}</div>
+  <div class="chk"><input id="slink" class="en" placeholder="الصق رابطة الإعداد هنا" aria-label="رابطة الإعداد"><button class="btn" type="button" id="slinkb">اربط</button></div>
   <input id="surl" class="en" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(c.url||'')}" aria-label="رابط السيرفر">
   <input id="skey" class="en" placeholder="المفتاح السري" value="${esc(c.key||'')}" aria-label="المفتاح السري">
   <div class="row2"><button class="btn" type="button" id="ssave">احفظ واختبر</button><span id="sres" class="muted"></span></div>
@@ -1217,6 +1219,7 @@ function bindSettings(){
  if($('voice'))$('voice').onchange=()=>{ST.cfg.voice=$('voice').value;saveCfg();VO.voice=VO.voices.find(v=>v.name===ST.cfg.voice)||VO.voice;say('Hello Salah. This is how I sound.')};
  $('rate').oninput=()=>{ST.cfg.rate=$('rate').value;$('ratev').textContent=Number(ST.cfg.rate).toFixed(2);saveCfg()};
  $('vtest').onclick=e=>say('Good morning. Welcome to your English class.',e.currentTarget);
+ $('slinkb').onclick=async()=>{if(!applySetup($('slink').value)){$('sres').innerHTML='<span class="bad">هذه ليست رابطة إعداد صحيحة.</span>';return}$('surl').value=ST.cfg.url;$('skey').value=ST.cfg.key;$('slink').value='';$('sres').textContent='أختبر…';const ok=await pull();$('sres').innerHTML=ok?'<span class="good">رُبط هذا الجهاز وجلبتُ بياناتك.</span>':'<span class="bad">لم يرد السيرفر.</span>';if(ok)flush()};
  $('ssave').onclick=async()=>{ST.cfg.url=$('surl').value.trim();ST.cfg.key=$('skey').value.trim();saveCfg();$('sres').textContent='أختبر…';const ok=await pull();$('sres').innerHTML=ok?'<span class="good">يعمل، وجلبتُ بياناتك.</span>':'<span class="bad">لم يرد السيرفر. تأكّد من الرابط والمفتاح.</span>';if(ok)flush()};
  $('gsave').onclick=async()=>{ST.cfg.gkey=$('gkey').value.trim();saveCfg();$('gres').textContent='أختبر…';try{const t=await gemini([{text:'Reply with the single word: ready'}]);$('gres').innerHTML=t?'<span class="good">المفتاح يعمل.</span>':'<span class="bad">لم يعمل.</span>'}catch(e){$('gres').innerHTML=`<span class="bad">${esc(geminiErr(e))}</span>`}};
  document.querySelectorAll('[data-theme]').forEach(b=>b.onclick=()=>{ST.cfg.theme=b.dataset.theme;saveCfg();applyTheme();document.querySelectorAll('[data-theme]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
@@ -1237,13 +1240,24 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('.w
 window.addEventListener('scroll',()=>{document.querySelector('body>.top')?.classList.toggle('sc',scrollY>4)},{passive:true});
 
 /* ---------- start ---------- */
+const isStandalone=()=>!!(navigator.standalone||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches));
+function applySetup(str){
+ const m=String(str||'').match(/#setup=([A-Za-z0-9_\-+\/=]+)/);if(!m)return false;
+ try{const o=JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')))));if(o.u&&o.k&&/^https:\/\/script\.google\.com\//.test(o.u)){ST.cfg.url=o.u;ST.cfg.key=o.k;saveCfg();return true}}catch(e){}
+ return false;
+}
+let justSetup=false;
 function setupFromHash(){
- const m=location.hash.match(/^#setup=([^&]+)/);if(!m)return false;
- try{const o=JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')))));if(o.u&&o.k){ST.cfg.url=o.u;ST.cfg.key=o.k;saveCfg();toast('رُبط الموقع بملفك في Google.')}}catch(e){toast('رابطة الإعداد غير كاملة.')}
- history.replaceState(null,'',location.pathname+'#home');return true;
+ if(!/^#setup=/.test(location.hash))return false;
+ const ok=applySetup(location.hash);
+ if(!ok){toast('رابطة الإعداد غير كاملة.');history.replaceState(null,'',location.pathname+'#home');return false}
+ justSetup=true;
+ /* in Safari the link stays in the address, so that «Add to Home Screen» keeps it and the icon is linked too */
+ if(isStandalone())history.replaceState(null,'',location.pathname+'#home');
+ return true;
 }
 function boot(){
- applyTheme();tabbar();setupFromHash();
+ applyTheme();tabbar();if(setupFromHash())toast('رُبط الموقع بملفك في Google.');
  $('setb').innerHTML=IC.gear;$('setb').onclick=openSettings;
  window.addEventListener('hashchange',render);
  render();loadVoices();
