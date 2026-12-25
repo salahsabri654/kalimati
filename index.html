@@ -1555,20 +1555,25 @@ function diaryView(){
 function fmtDate(s){const d=new Date(String(s).slice(0,10)+'T12:00:00');return isNaN(d)?String(s):d.toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long'})}
 
 /* ---------- Gemini (the learner's own free key, kept on this device) ---------- */
-const GMODELS=['gemini-2.5-flash','gemini-flash-latest','gemini-2.0-flash'];
+const GMODELS=['gemini-flash-latest','gemini-2.5-flash','gemini-2.0-flash'];
+async function gModels(key){try{const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key='+encodeURIComponent(key));const j=await r.json();return ((j&&j.models)||[]).filter(m=>/flash/i.test(m.name)&&!/image|tts|live|audio|embed|lite/i.test(m.name)&&(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace(/^models\//,'')).sort().reverse()}catch(e){return []}}
 async function gemini(parts,opt){
  const key=ST.cfg.gkey;if(!key)throw {code:'nokey'};let last={code:'fail'};
- for(const m of GMODELS){
+ let list=GMODELS.slice();if(ST.cfg.gmodel)list.unshift(ST.cfg.gmodel);let more=false;
+ for(let i=0;i<list.length;i++){const m=list[i];
   let r;try{r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:Object.assign({temperature:0.2},opt||{})})})}catch(e){last={code:'net'};continue}
   let j=null;try{j=await r.json()}catch(e){}
-  if(r.ok){const t=j&&j.candidates&&j.candidates[0]&&j.candidates[0].content&&(j.candidates[0].content.parts||[]).map(p=>p.text||'').join('');if(t)return t;last={code:'empty'};continue}
-  if(r.status===400&&/API key/i.test(JSON.stringify(j||'')))throw {code:'badkey'};
-  if(r.status===403)throw {code:'badkey'};
-  last={code:r.status===429?'quota':'http'+r.status};
+  const msg=(j&&j.error&&j.error.message)||'';
+  if(r.ok){const c=j&&j.candidates&&j.candidates[0];const t=c&&c.content&&(c.content.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('');if(t){if(ST.cfg.gmodel!==m){ST.cfg.gmodel=m;try{saveCfg()}catch(e){}}return t}last={code:'empty',msg:(c&&c.finishReason)||(j&&j.promptFeedback&&j.promptFeedback.blockReason)||''};continue}
+  if((r.status===400&&/API key/i.test(msg))||r.status===401)throw {code:'badkey'};
+  if(/location|region|country/i.test(msg))throw {code:'region'};
+  if(r.status===403)throw {code:'badkey',msg};
+  last={code:r.status===429?'quota':'http',status:r.status,msg};
+  if(i===list.length-1&&!more){more=true;const extra=(await gModels(key)).filter(x=>!list.includes(x));list.push(...extra.slice(0,4))}
  }
  throw last;
 }
-function geminiErr(e){const c=e&&e.code;return c==='nokey'?'أضف مفتاح Gemini من الإعدادات.':c==='badkey'?'المفتاح غير صحيح.':c==='quota'?'وصلتَ حدّ الاستعمال المجاني الآن، فحاول بعد دقيقة.':c==='net'?'لا يوجد اتصال بالإنترنت.':'لم يرد Gemini الآن.'}
+function geminiErr(e){const c=e&&e.code;const d=e&&(e.status||e.msg)?' ('+[e.status,(e.msg||'').slice(0,90)].filter(Boolean).join(': ')+')':'';return c==='nokey'?'أضف مفتاح Gemini من الإعدادات.':c==='badkey'?'المفتاح غير صحيح أو غير مسموح.'+d:c==='region'?'Google لا تتيح Gemini من موقعك الحالي.':c==='quota'?'وصلتَ حدّ الاستعمال المجاني الآن، فحاول بعد دقيقة.':c==='net'?'لا يوجد اتصال بالإنترنت.':'لم يرد Gemini الآن.'+d}
 
 /* ---------- schedule: Sunday and Wednesday, 9:00 to 12:00 ---------- */
 const SCHED=[{d:0,name:'الأحد'},{d:3,name:'الأربعاء'}],S_H=9,S_END=12;
